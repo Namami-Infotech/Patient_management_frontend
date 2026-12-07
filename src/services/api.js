@@ -1,4 +1,13 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const LOCAL_API_BASE = '/api';
+const LIVE_API_BASE = 'https://namami-infotech.com/vqura/api';
+
+const PRIVATE_HOST_REGEX =
+  /^(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/;
+
+const isLocalRuntime =
+  typeof window !== 'undefined' && PRIVATE_HOST_REGEX.test(window.location.hostname);
+
+const API_BASE = import.meta.env.VITE_API_URL || (isLocalRuntime ? LOCAL_API_BASE : LIVE_API_BASE);
 
 let refreshPromise = null;
 
