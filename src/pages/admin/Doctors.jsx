@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Clock,
   Eye,
   EyeOff,
@@ -11,8 +12,7 @@ import {
   Search,
   Stethoscope,
   User,
-  Users,
-  X
+  Users
 } from 'lucide-react';
 import { api } from '../../services/api';
 import ModalDialog from '../../components/ModalDialog';
@@ -37,8 +37,7 @@ const EMPTY_FORM = {
 export default function DoctorsPage() {
   const [doctors, setDoctors] = useState([]);
   const [sessionTypes, setSessionTypes] = useState([]);
-  const [newSpecName, setNewSpecName] = useState('');
-  const [addingSpec, setAddingSpec] = useState(false);
+  const [specDropdownOpen, setSpecDropdownOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [specFilter, setSpecFilter] = useState('all');
@@ -52,6 +51,7 @@ export default function DoctorsPage() {
   const [saving, setSaving] = useState(false);
   const formRef = useRef(null);
   const phoneInputRef = useRef(null);
+  const specDropdownRef = useRef(null);
 
   const isEditing = Boolean(editingDoctor);
 
@@ -75,9 +75,21 @@ export default function DoctorsPage() {
     }
   }, [modalOpen, editingDoctor]);
 
+  useEffect(() => {
+    if (!specDropdownOpen) return undefined;
+    const handleOutsideClick = (e) => {
+      if (specDropdownRef.current && !specDropdownRef.current.contains(e.target)) {
+        setSpecDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [specDropdownOpen]);
+
   const openAddModal = () => {
     setEditingDoctor(null);
     setForm(EMPTY_FORM);
+    setSpecDropdownOpen(false);
     setShowPassword(false);
     setModalError('');
     setModalOpen(true);
@@ -94,17 +106,19 @@ export default function DoctorsPage() {
       qualification: doc.qualification || '',
       experience_years: String(doc.experience_years ?? 0)
     });
+    setSpecDropdownOpen(false);
     setShowPassword(false);
     setModalError('');
     setModalOpen(true);
   };
 
+  const selectedSpecializations = String(form.specialization || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const hasSpecialization = (specName) => {
-    const tokens = String(form.specialization || '')
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    return tokens.includes(specName.toLowerCase());
+    return selectedSpecializations.some((s) => s.toLowerCase() === specName.toLowerCase());
   };
 
   const toggleSpecialization = (specName) => {
@@ -124,44 +138,9 @@ export default function DoctorsPage() {
   const closeModal = () => {
     setModalOpen(false);
     setEditingDoctor(null);
-    setNewSpecName('');
+    setSpecDropdownOpen(false);
     setShowPassword(false);
     setModalError('');
-  };
-
-  const handleAddSpecialization = async () => {
-    const trimmed = newSpecName.trim();
-    if (!trimmed) return;
-    setModalError('');
-    setAddingSpec(true);
-    try {
-      const existing = sessionTypes.find((s) => s.name.toLowerCase() === trimmed.toLowerCase());
-      if (!existing) {
-        const res = await api.createSessionType({ name: trimmed });
-        setSessionTypes((prev) => [...prev, res.sessionType].sort((a, b) => a.name.localeCompare(b.name)));
-      }
-      if (!hasSpecialization(trimmed)) {
-        toggleSpecialization(existing ? existing.name : trimmed);
-      }
-      setNewSpecName('');
-    } catch (err) {
-      setModalError(err.message);
-    } finally {
-      setAddingSpec(false);
-    }
-  };
-
-  const handleDeleteSpecialization = async (st) => {
-    setModalError('');
-    try {
-      await api.deleteSessionType(st.id);
-      setSessionTypes((prev) => prev.filter((item) => item.id !== st.id));
-      if (hasSpecialization(st.name)) {
-        toggleSpecialization(st.name);
-      }
-    } catch (err) {
-      setModalError(err.message);
-    }
   };
 
   const handlePhoneChange = (value) => {
@@ -180,15 +159,22 @@ export default function DoctorsPage() {
       return;
     }
 
+    if (selectedSpecializations.length === 0) {
+      setModalError('Please select at least one specialization.');
+      setSpecDropdownOpen(true);
+      return;
+    }
+
     setSaving(true);
     try {
       const normalizedPhone = normalizePhone(form.phone);
+      const specializationValue = selectedSpecializations.join(', ');
       if (isEditing) {
         const payload = {
           name: form.name.trim(),
           email: form.email.trim(),
           phone: normalizedPhone,
-          specialization: form.specialization.trim() || 'Behavioural',
+          specialization: specializationValue,
           qualification: form.qualification.trim(),
           experience_years: Number(form.experience_years || 0)
         };
@@ -202,7 +188,7 @@ export default function DoctorsPage() {
           name: form.name.trim(),
           email: form.email.trim(),
           phone: normalizedPhone,
-          specialization: form.specialization.trim() || 'Behavioural',
+          specialization: specializationValue,
           experience_years: Number(form.experience_years || 0)
         });
       }
@@ -516,94 +502,55 @@ export default function DoctorsPage() {
             </div>
           </div>
 
-          <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.85rem' }}>
-            <legend style={{ fontWeight: 600, fontSize: '0.85rem', paddingInline: '0.35rem' }}>
-              Specializations (saved to Doctor Profile)
-            </legend>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBlockStart: '0.25rem' }}>
-              {sessionTypes.map((st) => {
-                const checked = hasSpecialization(st.name);
-                return (
-                  <span
-                    key={st.id}
-                    className={`spec-chip${checked ? ' selected' : ''}`}
-                  >
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSpecialization(st.name)}
-                        style={{ accentColor: 'var(--accent)' }}
-                      />
-                      <span>{st.name}</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSpecialization(st)}
-                      aria-label={`Remove ${st.name}`}
-                      title={`Remove ${st.name}`}
-                      style={{
-                        border: 0,
-                        background: 'transparent',
-                        color: 'var(--text-muted)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        padding: '0.1rem',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.5rem', marginBlockStart: '0.75rem', alignItems: 'center' }}>
-              <input
-                type="text"
-                aria-label="Add new specialization"
-                placeholder="Add more specialization (e.g. Physiotherapy)"
-                value={newSpecName}
-                onChange={(e) => setNewSpecName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddSpecialization();
-                  }
-                }}
-                style={{
-                  flex: 1,
-                  minBlockSize: '38px',
-                  padding: '0.4rem 0.7rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-input)'
-                }}
-              />
+          <div className="field">
+            <label htmlFor="doc-spec-dropdown">
+              Specializations (saved to Doctor Profile) <span aria-hidden="true">*</span>
+            </label>
+            <div className="spec-dropdown" ref={specDropdownRef}>
               <button
+                id="doc-spec-dropdown"
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleAddSpecialization}
-                disabled={addingSpec || !newSpecName.trim()}
+                className={`spec-dropdown-trigger${specDropdownOpen ? ' open' : ''}`}
+                aria-expanded={specDropdownOpen}
+                aria-haspopup="listbox"
+                onClick={() => setSpecDropdownOpen((prev) => !prev)}
               >
-                <Plus size={14} aria-hidden="true" />
-                <span>{addingSpec ? 'Adding...' : 'Add'}</span>
+                <span className={selectedSpecializations.length ? '' : 'spec-dropdown-placeholder'}>
+                  {selectedSpecializations.length
+                    ? selectedSpecializations.join(', ')
+                    : 'Select specializations...'}
+                </span>
+                <ChevronDown size={16} aria-hidden="true" className="spec-dropdown-chevron" />
               </button>
+
+              {specDropdownOpen && (
+                <div className="spec-dropdown-menu" role="listbox" aria-multiselectable="true">
+                  {sessionTypes.length === 0 ? (
+                    <div className="spec-dropdown-empty">
+                      No session types configured. Add them in Settings.
+                    </div>
+                  ) : (
+                    sessionTypes.map((st) => {
+                      const checked = hasSpecialization(st.name);
+                      return (
+                        <label key={st.id} className={`spec-dropdown-option${checked ? ' selected' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSpecialization(st.name)}
+                            style={{ accentColor: 'var(--accent)' }}
+                          />
+                          <span>{st.name}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
-          </fieldset>
+          </div>
 
           <div className="form-grid-2">
-            <div className="field">
-              <label htmlFor="doc-spec">Specialization</label>
-              <input
-                id="doc-spec"
-                name="specialization"
-                type="text"
-                placeholder="e.g. Behavioural, Meditation, Yoga"
-                value={form.specialization}
-                onChange={(e) => setForm({ ...form, specialization: e.target.value })}
-              />
-            </div>
             <div className="field">
               <label htmlFor="doc-qual">Qualification</label>
               <input
@@ -614,22 +561,22 @@ export default function DoctorsPage() {
                 onChange={(e) => setForm({ ...form, qualification: e.target.value })}
               />
             </div>
-          </div>
 
-          <div className="field">
-            <label htmlFor="doc-exp">Experience (Years)</label>
-            <input
-              id="doc-exp"
-              name="experience_years"
-              type="text"
-              inputMode="numeric"
-              pattern="\d{1,2}"
-              data-error="doc-exp-err"
-              value={form.experience_years}
-              onChange={(e) => setForm({ ...form, experience_years: e.target.value })}
-            />
-            <div id="doc-exp-err" className="error-msg">
-              Enter experience in whole years (0–99).
+            <div className="field">
+              <label htmlFor="doc-exp">Experience (Years)</label>
+              <input
+                id="doc-exp"
+                name="experience_years"
+                type="text"
+                inputMode="numeric"
+                pattern="\d{1,2}"
+                data-error="doc-exp-err"
+                value={form.experience_years}
+                onChange={(e) => setForm({ ...form, experience_years: e.target.value })}
+              />
+              <div id="doc-exp-err" className="error-msg">
+                Enter experience in whole years (0–99).
+              </div>
             </div>
           </div>
 
