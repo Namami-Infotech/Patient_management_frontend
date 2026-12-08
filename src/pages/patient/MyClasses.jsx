@@ -20,19 +20,28 @@ function getInitials(name) {
 export default function PatientClassesPage() {
   const [sessions, setSessions] = useState([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
   useEffect(() => {
-    api.getPatientOverview().then((res) => setSessions(res.sessions || [])).catch(() => {});
-  }, []);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const filtered = sessions.filter((s) => {
-    const matchesSearch = `${s.doctor_name} ${s.therapy_name} ${s.notes || ''} ${s.session_date}`
-      .toLowerCase()
-      .includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  useEffect(() => {
+    let active = true;
+    api
+      .getPatientOverview({ search: debouncedSearch, status: statusFilter })
+      .then((res) => {
+        if (active) setSessions(res.sessions || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [debouncedSearch, statusFilter]);
 
   const columns = [
     { key: 'session_date', label: 'Date', icon: Calendar, render: (r) => formatReadableDate(r.session_date) },
@@ -69,8 +78,8 @@ export default function PatientClassesPage() {
   return (
     <div className="card admin-fill-card">
       <div className="toolbar" style={{ marginBlockEnd: '0.9rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', flex: '1 1 320px' }}>
-          <search style={{ flex: '1 1 240px', maxInlineSize: '340px' }}>
+        <div className="toolbar-filters">
+          <search style={{ flex: '1 1 220px', maxInlineSize: '340px' }}>
             <div style={{ position: 'relative' }}>
               <Search
                 size={15}
@@ -116,6 +125,7 @@ export default function PatientClassesPage() {
             <option value="all">All Status</option>
             <option value="scheduled">Scheduled</option>
             <option value="completed">Completed</option>
+            <option value="absent">Absent</option>
             <option value="cancelled">Cancelled</option>
           </select>
         </div>
@@ -125,7 +135,7 @@ export default function PatientClassesPage() {
         caption="My Therapy Classes"
         hideCaption
         columns={columns}
-        rows={filtered}
+        rows={sessions}
         paginated
         defaultPageSize={10}
         emptyMessage="No therapy sessions found."

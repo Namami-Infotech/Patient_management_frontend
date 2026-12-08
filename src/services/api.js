@@ -166,5 +166,12 @@ export const api = {
   getDoctorOverview: () => request('/portal/doctor/overview'),
   markDoctorAttendance: (id, status) =>
     request(`/portal/doctor/sessions/${id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  getPatientOverview: () => request('/portal/patient/overview')
+  getPatientOverview: (params = {}) => {
+    const q = new URLSearchParams();
+    if (params.search && String(params.search).trim()) q.set('search', String(params.search).trim());
+    if (params.status && params.status !== 'all') q.set('status', params.status);
+    if (params.date) q.set('date', params.date);
+    const qs = q.toString();
+    return request(`/portal/patient/overview${qs ? `?${qs}` : ''}`);
+  }
 };
