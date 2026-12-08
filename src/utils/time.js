@@ -1,7 +1,11 @@
 export const CLASS_DURATION_MINUTES = 45;
 
 export function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function addDaysISO(dateStr, days) {
@@ -70,4 +74,14 @@ export function timesOverlap(startA, endA, startB, endB) {
     timeToMinutes(startA) < timeToMinutes(endB) &&
     timeToMinutes(endA) > timeToMinutes(startB)
   );
+}
+
+export function isPastSlot(dateStr, startTimeStr) {
+  if (!dateStr || !startTimeStr) return false;
+  const today = todayISO();
+  if (dateStr < today) return true;
+  if (dateStr > today) return false;
+  const now = new Date();
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  return timeToMinutes(startTimeStr) <= nowMins;
 }

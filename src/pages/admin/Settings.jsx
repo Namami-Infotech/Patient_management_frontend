@@ -104,7 +104,7 @@ export default function SettingsPage() {
           </div>
         )}
 
-        <form onSubmit={handleAddSessionType} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBlockEnd: '1rem' }}>
+        <form onSubmit={handleAddSessionType} className="toolbar" style={{ justifyContent: 'flex-start', gap: '0.6rem', marginBlockEnd: '1rem' }}>
           <input
             type="text"
             aria-label="New session type name"
@@ -112,7 +112,8 @@ export default function SettingsPage() {
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             style={{
-              flex: '1 1 260px',
+              flex: '1 1 240px',
+              minInlineSize: 0,
               minBlockSize: '40px',
               padding: '0.45rem 0.75rem',
               borderRadius: '8px',

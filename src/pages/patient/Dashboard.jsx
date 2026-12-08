@@ -14,6 +14,7 @@ import {
   formatBookedDateTime,
   formatReadableDate,
   formatTime12h,
+  isPastSlot,
   timesOverlap,
   todayISO
 } from '../../utils/time';
@@ -119,7 +120,7 @@ export default function PatientDashboard() {
   }, [hasActivePlan, activeSessionTypeId, date, loadPlanner]);
 
   const dateSessions = allSessions.filter(
-    (s) => s.session_date === date && ['scheduled', 'completed'].includes(s.status)
+    (s) => s.session_date === date && ['scheduled', 'completed', 'absent'].includes(s.status)
   );
 
   // Fallback doctors list when no active booking plan remains
@@ -438,16 +439,29 @@ export default function PatientDashboard() {
                           }
 
                           if (matchedOwnSession) {
+                            const sessionStatus = matchedOwnSession.status;
+                            const cellClass =
+                              sessionStatus === 'completed'
+                                ? 'visited'
+                                : sessionStatus === 'absent'
+                                  ? 'absent'
+                                  : 'booked';
+                            const statusLabel =
+                              sessionStatus === 'completed'
+                                ? 'Visited'
+                                : sessionStatus === 'absent'
+                                  ? 'Absent'
+                                  : 'Confirmed';
                             return (
                               <td key={doc.doctor_id}>
                                 <button
                                   type="button"
-                                  className="planner-cell-btn booked"
-                                  title="View booked session"
+                                  className={`planner-cell-btn ${cellClass}`}
+                                  title="View session details"
                                   onClick={() => setSelectedSession(matchedOwnSession)}
                                 >
                                   <span style={{ fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
-                                    Confirmed{' '}
+                                    {statusLabel}{' '}
                                     <span style={{ fontWeight: 500, opacity: 0.85 }}>
                                       ({matchedOwnSession.therapy_name})
                                     </span>
@@ -458,6 +472,46 @@ export default function PatientDashboard() {
                                     </span>
                                   )}
                                 </button>
+                              </td>
+                            );
+                          }
+
+                          if (availability === 'completed' || availability === 'absent') {
+                            return (
+                              <td key={doc.doctor_id}>
+                                <span
+                                  className={`planner-cell-btn ${availability === 'completed' ? 'visited' : 'absent'}`}
+                                  title={cell?.reason || cell?.label}
+                                >
+                                  {cell?.label || (availability === 'completed' ? 'Visited' : 'Absent')}
+                                </span>
+                              </td>
+                            );
+                          }
+
+                          const slotPassed = availability === 'past' || isPastSlot(date, slot.start_time);
+                          if (slotPassed && availability === 'available') {
+                            return (
+                              <td key={doc.doctor_id}>
+                                <span
+                                  className="planner-cell-btn empty"
+                                  title="This time slot has already passed"
+                                >
+                                  Passed
+                                </span>
+                              </td>
+                            );
+                          }
+
+                          if (availability === 'past') {
+                            return (
+                              <td key={doc.doctor_id}>
+                                <span
+                                  className="planner-cell-btn empty"
+                                  title={cell?.reason || 'This time slot has already passed'}
+                                >
+                                  {cell?.label || 'Passed'}
+                                </span>
                               </td>
                             );
                           }
@@ -520,18 +574,30 @@ export default function PatientDashboard() {
                               timesOverlap(slot.start_time, slot.end_time, s.start_time, s.end_time)
                           );
                           if (hit) {
+                            const hitClass =
+                              hit.status === 'completed'
+                                ? 'visited'
+                                : hit.status === 'absent'
+                                  ? 'absent'
+                                  : 'booked';
+                            const hitSuffix =
+                              hit.status === 'completed'
+                                ? ' · Visited'
+                                : hit.status === 'absent'
+                                  ? ' · Absent'
+                                  : '';
                             return (
                               <td key={doc.key}>
                                 <button
                                   type="button"
-                                  className="planner-cell-btn booked"
+                                  className={`planner-cell-btn ${hitClass}`}
                                   title="View slot details"
                                   onClick={() => setSelectedSession(hit)}
                                 >
                                   <span style={{ fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                                     {hit.doctor_name}{' '}
                                     <span style={{ fontWeight: 500, opacity: 0.85 }}>
-                                      ({hit.therapy_name})
+                                      ({hit.therapy_name}){hitSuffix}
                                     </span>
                                   </span>
                                   {(hit.booked_at || hit.created_at) && (

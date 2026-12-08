@@ -22,7 +22,7 @@ import { api } from '../../services/api';
 import ModalDialog from '../../components/ModalDialog';
 import ResponsiveTable from '../../components/ResponsiveTable';
 import StatusBadge from '../../components/StatusBadge';
-import { addDaysISO, formatReadableDate, formatTime12h, timesOverlap, todayISO } from '../../utils/time';
+import { addDaysISO, formatReadableDate, formatTime12h, isPastSlot, timesOverlap, todayISO } from '../../utils/time';
 
 function getInitials(name) {
   const parts = String(name || '')
@@ -480,10 +480,7 @@ export default function BookAppointmentPage() {
     <>
       <section className="card wizard-header-card" aria-label="Booking progress">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-          <ol
-            className="wizard-steps"
-            style={{ listStyle: 'none', margin: 0, padding: 0, gridTemplateColumns: 'repeat(3, 1fr)', flex: 1, minInlineSize: 0 }}
-          >
+          <ol className="wizard-steps wizard-steps--3">
             {wizardStepDefs.map((s) => {
               const isDone = step > s.num || (!isAdmin && s.num === 1);
               const isActive = step === s.num;
@@ -891,7 +888,8 @@ export default function BookAppointmentPage() {
 
                               // 3. DB slot status
                               const availability = cell?.availability;
-                              const isAvailable = availability === 'available';
+                              const slotPassed = availability === 'past' || isPastSlot(slotDate, row.start_time);
+                              const isAvailable = availability === 'available' && !slotPassed;
                               const canSelect = isAvailable && activePlanItem && getRemainingForItem(activePlanItem) > 0;
 
                               if (isAvailable) {
@@ -910,12 +908,29 @@ export default function BookAppointmentPage() {
                                 );
                               }
 
+                              if (slotPassed && (availability === 'available' || availability === 'past')) {
+                                return (
+                                  <td key={doc.doctor_id}>
+                                    <span
+                                      className="planner-cell-btn empty"
+                                      title={cell?.reason || 'This time slot has already passed'}
+                                    >
+                                      <span>{cell?.label || 'Passed'}</span>
+                                    </span>
+                                  </td>
+                                );
+                              }
+
                               const cellClass =
-                                availability === 'booked'
-                                  ? 'booked'
-                                  : availability === 'leave'
-                                    ? 'leave'
-                                    : 'conflict';
+                                availability === 'completed'
+                                  ? 'visited'
+                                  : availability === 'absent'
+                                    ? 'absent'
+                                    : availability === 'booked'
+                                      ? 'booked'
+                                      : availability === 'leave'
+                                        ? 'leave'
+                                        : 'conflict';
 
                               return (
                                 <td key={doc.doctor_id}>

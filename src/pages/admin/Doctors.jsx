@@ -319,8 +319,8 @@ export default function DoctorsPage() {
 
       <div className="card admin-fill-card">
         <div className="toolbar" style={{ marginBlockEnd: '0.9rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', flex: '1 1 320px' }}>
-            <search style={{ flex: '1 1 240px', maxInlineSize: '340px' }}>
+          <div className="toolbar-filters">
+            <search style={{ flex: '1 1 220px', maxInlineSize: '340px' }}>
               <div style={{ position: 'relative' }}>
                 <Search size={15} aria-hidden="true" style={{ position: 'absolute', insetInlineStart: '0.75rem', insetBlockStart: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                 <input

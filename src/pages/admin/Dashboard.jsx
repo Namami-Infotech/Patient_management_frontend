@@ -10,7 +10,14 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { formatBookedDateTime, formatReadableDate, formatTime12h, timesOverlap, todayISO } from '../../utils/time';
+import {
+  formatBookedDateTime,
+  formatReadableDate,
+  formatTime12h,
+  isPastSlot,
+  timesOverlap,
+  todayISO
+} from '../../utils/time';
 import ModalDialog from '../../components/ModalDialog';
 import StatusBadge from '../../components/StatusBadge';
 
@@ -333,7 +340,7 @@ export default function AdminDashboard() {
               }}
             />
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <div className="dash-patient-picker">
               <select
                 id="dash-patient-select"
                 className="dash-toolbar-select"
@@ -556,11 +563,20 @@ export default function AdminDashboard() {
                       if (isBookingMode && plannerData?.rows) {
                         const cell = slot.cells?.[doc.doctor_id];
                         const availability = cell?.availability;
-                        const bookedSession = allSessions.find(
-                          (s) =>
-                            Number(s.doctor_id) === Number(doc.doctor_id) &&
-                            timesOverlap(slot.start_time, slot.end_time, s.start_time, s.end_time)
-                        );
+                        const bookedSession =
+                          allSessions.find(
+                            (s) =>
+                              Number(s.doctor_id) === Number(doc.doctor_id) &&
+                              ['scheduled', 'completed'].includes(s.status) &&
+                              timesOverlap(slot.start_time, slot.end_time, s.start_time, s.end_time)
+                          ) ||
+                          allSessions.find(
+                            (s) =>
+                              Number(s.doctor_id) === Number(doc.doctor_id) &&
+                              Number(s.patient_id) === Number(selectedPatientId) &&
+                              s.status === 'absent' &&
+                              timesOverlap(slot.start_time, slot.end_time, s.start_time, s.end_time)
+                          );
 
                         if (availability === 'leave') {
                           return (
@@ -573,18 +589,30 @@ export default function AdminDashboard() {
                         }
 
                         if (bookedSession) {
+                          const cellClass =
+                            bookedSession.status === 'completed'
+                              ? 'visited'
+                              : bookedSession.status === 'absent'
+                                ? 'absent'
+                                : 'booked';
+                          const statusTag =
+                            bookedSession.status === 'completed'
+                              ? ' · Visited'
+                              : bookedSession.status === 'absent'
+                                ? ' · Absent'
+                                : '';
                           return (
                             <td key={doc.doctor_id}>
                               <button
                                 type="button"
-                                className="planner-cell-btn booked"
+                                className={`planner-cell-btn ${cellClass}`}
                                 title={cell?.reason || 'View details'}
                                 onClick={() => setSelectedSession(bookedSession)}
                               >
                                 <span style={{ fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                                   {bookedSession.patient_name}{' '}
                                   <span style={{ fontWeight: 500, opacity: 0.85 }}>
-                                    ({bookedSession.therapy_name})
+                                    ({bookedSession.therapy_name}){statusTag}
                                   </span>
                                 </span>
                                 {(bookedSession.booked_at || bookedSession.created_at) && (
@@ -593,6 +621,33 @@ export default function AdminDashboard() {
                                   </span>
                                 )}
                               </button>
+                            </td>
+                          );
+                        }
+
+                        if (availability === 'completed' || availability === 'absent') {
+                          return (
+                            <td key={doc.doctor_id}>
+                              <span
+                                className={`planner-cell-btn ${availability === 'completed' ? 'visited' : 'absent'}`}
+                                title={cell?.reason || cell?.label}
+                              >
+                                {cell?.label || (availability === 'completed' ? 'Visited' : 'Absent')}
+                              </span>
+                            </td>
+                          );
+                        }
+
+                        const slotPassed = availability === 'past' || isPastSlot(date, slot.start_time);
+                        if (slotPassed && (availability === 'available' || availability === 'past')) {
+                          return (
+                            <td key={doc.doctor_id}>
+                              <span
+                                className="planner-cell-btn empty"
+                                title={cell?.reason || 'This time slot has already passed'}
+                              >
+                                {cell?.label || 'Passed'}
+                              </span>
                             </td>
                           );
                         }
@@ -647,18 +702,30 @@ export default function AdminDashboard() {
                       );
 
                       if (bookedSession) {
+                        const overviewClass =
+                          bookedSession.status === 'completed'
+                            ? 'visited'
+                            : bookedSession.status === 'absent'
+                              ? 'absent'
+                              : 'booked';
+                        const overviewTag =
+                          bookedSession.status === 'completed'
+                            ? ' · Visited'
+                            : bookedSession.status === 'absent'
+                              ? ' · Absent'
+                              : '';
                         return (
                           <td key={doc.doctor_id}>
                             <button
                               type="button"
-                              className="planner-cell-btn booked"
+                              className={`planner-cell-btn ${overviewClass}`}
                               title="View details"
                               onClick={() => setSelectedSession(bookedSession)}
                             >
                               <span style={{ fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
                                 {bookedSession.patient_name}{' '}
                                 <span style={{ fontWeight: 500, opacity: 0.85 }}>
-                                  ({bookedSession.therapy_name})
+                                  ({bookedSession.therapy_name}){overviewTag}
                                 </span>
                               </span>
                               {(bookedSession.booked_at || bookedSession.created_at) && (

@@ -95,16 +95,28 @@ export default function SidebarLayout({
     .join('')
     .toUpperCase();
 
-  const renderSidebarBody = (onNavClick) => (
+  const renderSidebarBody = (onNavClick, showClose = false) => (
     <>
       <div className="sidebar-brand">
         <div className="brand-mark">
           <Activity size={20} aria-hidden="true" />
         </div>
-        <div>
+        <div style={{ minInlineSize: 0 }}>
           <div className="brand-title">MedCare HMS</div>
           <div className="brand-sub">{roleLabel}</div>
         </div>
+        {showClose && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ color: '#e2e8f0', marginInlineStart: 'auto', padding: '0.35rem' }}
+            onClick={closeDrawer}
+            aria-label="Close navigation menu"
+            autoFocus
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       <nav className="sidebar-nav" aria-label={`${roleLabel} navigation`}>
@@ -171,21 +183,9 @@ export default function SidebarLayout({
         }}
       >
         <div ref={scrollerRef} className="Drawer-scroller">
-          <nav ref={sheetRef} className="Drawer-sheet" aria-label="Mobile navigation">
-            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0.75rem 0.75rem 0' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ color: '#e2e8f0' }}
-                onClick={closeDrawer}
-                aria-label="Close navigation menu"
-                autoFocus
-              >
-                <X size={20} aria-hidden="true" />
-              </button>
-            </div>
-            {renderSidebarBody(closeDrawer)}
-          </nav>
+          <div ref={sheetRef} className="Drawer-sheet">
+            {renderSidebarBody(closeDrawer, true)}
+          </div>
         </div>
       </dialog>
 
