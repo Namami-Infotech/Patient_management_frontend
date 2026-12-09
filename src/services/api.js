@@ -104,13 +104,26 @@ export const api = {
   getAdminDashboard: (date) =>
     request(`/admin/dashboard${date ? `?date=${encodeURIComponent(date)}` : ''}`),
 
-  listDoctors: () => request('/admin/doctors'),
+  listDoctors: (params = {}) => {
+    const q = new URLSearchParams();
+    if (params.search && String(params.search).trim()) q.set('search', String(params.search).trim());
+    if (params.status && params.status !== 'all') q.set('status', params.status);
+    if (params.specialization && params.specialization !== 'all') q.set('specialization', params.specialization);
+    const qs = q.toString();
+    return request(`/admin/doctors${qs ? `?${qs}` : ''}`);
+  },
   createDoctor: (payload) =>
     request('/admin/doctors', { method: 'POST', body: JSON.stringify(payload) }),
   updateDoctor: (id, payload) =>
     request(`/admin/doctors/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
 
-  listPatients: () => request('/admin/patients'),
+  listPatients: (params = {}) => {
+    const q = new URLSearchParams();
+    if (params.search && String(params.search).trim()) q.set('search', String(params.search).trim());
+    if (params.status && params.status !== 'all') q.set('status', params.status);
+    const qs = q.toString();
+    return request(`/admin/patients${qs ? `?${qs}` : ''}`);
+  },
   updatePatientStatus: (id, status) =>
     request(`/admin/patients/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 

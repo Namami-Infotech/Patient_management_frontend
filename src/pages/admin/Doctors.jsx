@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Clock,
@@ -37,8 +37,10 @@ const EMPTY_FORM = {
 export default function DoctorsPage() {
   const [doctors, setDoctors] = useState([]);
   const [sessionTypes, setSessionTypes] = useState([]);
+  const [extraSpecs, setExtraSpecs] = useState([]);
   const [specDropdownOpen, setSpecDropdownOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [specFilter, setSpecFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -55,19 +57,50 @@ export default function DoctorsPage() {
 
   const isEditing = Boolean(editingDoctor);
 
-  const loadDoctors = async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    api
+      .listSessionTypes()
+      .then((stRes) => setSessionTypes(stRes.sessionTypes || []))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  const loadDoctors = useCallback(async () => {
     try {
-      const [docRes, stRes] = await Promise.all([api.listDoctors(), api.listSessionTypes()]);
-      setDoctors(docRes.doctors || []);
-      setSessionTypes(stRes.sessionTypes || []);
+      const docRes = await api.listDoctors({
+        search: debouncedSearch,
+        status: statusFilter,
+        specialization: specFilter
+      });
+      const list = docRes.doctors || [];
+      setDoctors(list);
+      setExtraSpecs((prev) =>
+        Array.from(
+          new Set([
+            ...prev,
+            ...list.flatMap((d) =>
+              String(d.specialization || '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+            )
+          ])
+        )
+      );
     } catch (err) {
       setError(err.message);
     }
-  };
+  }, [debouncedSearch, statusFilter, specFilter]);
 
   useEffect(() => {
     loadDoctors();
-  }, []);
+  }, [loadDoctors]);
 
   useEffect(() => {
     if (modalOpen) {
@@ -216,26 +249,9 @@ export default function DoctorsPage() {
   const allSpecializationOptions = Array.from(
     new Set([
       ...sessionTypes.map((st) => String(st.name || '').trim()),
-      ...doctors.flatMap((d) =>
-        String(d.specialization || '')
-          .split(',')
-          .map((s) => s.trim())
-      )
+      ...extraSpecs
     ].filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
-
-  const filtered = doctors.filter((d) => {
-    const matchesSearch = `${d.name} ${d.specialization} ${d.phone} ${d.email || ''}`
-      .toLowerCase()
-      .includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || d.status === statusFilter;
-    const docTokens = String(d.specialization || '')
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    const matchesSpec = specFilter === 'all' || docTokens.includes(specFilter.toLowerCase());
-    return matchesSearch && matchesStatus && matchesSpec;
-  });
 
   const getInitials = (name) =>
     String(name || '')
@@ -370,7 +386,7 @@ export default function DoctorsPage() {
           caption="Registered Therapy Doctors"
           hideCaption
           columns={columns}
-          rows={filtered}
+          rows={doctors}
           paginated
           defaultPageSize={10}
         />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -26,6 +26,7 @@ export default function PatientsPage() {
   const [patients, setPatients] = useState([]);
   const [sessionTypes, setSessionTypes] = useState([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
   // Row 3-dot dropdown popover
@@ -43,17 +44,30 @@ export default function PatientsPage() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const loadPatients = async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const loadPatients = useCallback(async () => {
     try {
-      const res = await api.listPatients();
+      const res = await api.listPatients({
+        search: debouncedSearch,
+        status: statusFilter
+      });
       setPatients(res.patients || []);
     } catch (err) {
       setError(err.message);
     }
-  };
+  }, [debouncedSearch, statusFilter]);
 
   useEffect(() => {
     loadPatients();
+  }, [loadPatients]);
+
+  useEffect(() => {
     api
       .listSessionTypes()
       .then((res) => setSessionTypes(res.sessionTypes || []))
@@ -176,12 +190,6 @@ export default function PatientsPage() {
     const top = Math.min(window.innerHeight - 104, rect.bottom + 6);
     setOpenMenu({ patient, top, left });
   };
-
-  const filtered = patients.filter((p) => {
-    const matchesSearch = `${p.patient_code} ${p.name} ${p.phone}`.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
 
   const getInitials = (name) =>
     String(name || '')
@@ -359,7 +367,7 @@ export default function PatientsPage() {
           caption="Registered Patients"
           hideCaption
           columns={columns}
-          rows={filtered}
+          rows={patients}
           paginated
           defaultPageSize={10}
         />
