@@ -10,13 +10,15 @@ import AdminDashboard from './pages/admin/Dashboard';
 import DoctorsPage from './pages/admin/Doctors';
 import PatientsPage from './pages/admin/Patients';
 import LeavesPage from './pages/admin/Leaves';
-// import ReportsPage from './pages/admin/Reports';
+import ReportsPage from './pages/admin/Reports';
 import SettingsPage from './pages/admin/Settings';
 
 import DoctorDashboard from './pages/doctor/Dashboard';
 import DoctorPatientsPage from './pages/doctor/MyPatients';
 import DoctorSchedulePage from './pages/doctor/MySchedule';
 import DoctorLeavePage from './pages/doctor/ApplyLeave';
+import SessionAssessmentPage from './pages/doctor/SessionAssessment';
+import SessionAnswersPage from './pages/doctor/SessionAnswers';
 
 import PatientDashboard from './pages/patient/Dashboard';
 // import PatientDoctorPage from './pages/patient/MyDoctor';
@@ -60,7 +62,8 @@ export default function App() {
             <Route path="patients" element={<PatientsPage />} />
             <Route path="appointments" element={<BookAppointmentPage />} />
             <Route path="leaves" element={<LeavesPage />} />
-            {/* <Route path="reports" element={<ReportsPage />} /> */}
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="reports/:sessionId" element={<SessionAnswersPage backTo="/admin/reports" />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
 
@@ -75,6 +78,9 @@ export default function App() {
             <Route index element={<DoctorDashboard />} />
             <Route path="patients" element={<DoctorPatientsPage />} />
             <Route path="schedule" element={<DoctorSchedulePage />} />
+            <Route path="schedule/:sessionId" element={<SessionAnswersPage />} />
+            <Route path="opd" element={<DoctorSchedulePage opdOnly />} />
+            <Route path="opd/:sessionId" element={<SessionAssessmentPage backTo="/doctor/opd" />} />
             <Route path="leave" element={<DoctorLeavePage />} />
           </Route>
 

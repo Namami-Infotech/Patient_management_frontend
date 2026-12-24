@@ -16,6 +16,7 @@ import {
   formatBookedDateTime,
   formatReadableDate,
   formatTime12h,
+  isPastSlot,
   timesOverlap,
   todayISO
 } from '../../utils/time';
@@ -268,7 +269,19 @@ export default function DoctorDashboard() {
                       {isOnLeave && !hit ? (
                         <span className="planner-cell-btn leave">On Leave</span>
                       ) : !hit ? (
-                        <span className="planner-cell-btn empty">—</span>
+                        isPastSlot(date, slot.start_time) ? (
+                          <span
+                            className="planner-cell-btn empty"
+                            title="This time slot has already passed"
+                          >
+                            Passed
+                          </span>
+                        ) : (
+                          <span className="planner-cell-btn available">
+                            <CheckCircle2 size={14} aria-hidden="true" style={{ marginInlineEnd: '0.3rem' }} />
+                            <span>Available</span>
+                          </span>
+                        )
                       ) : (
                         <button
                           type="button"

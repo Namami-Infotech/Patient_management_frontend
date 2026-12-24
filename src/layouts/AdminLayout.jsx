@@ -1,6 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import {
-  // BarChart3,
+  BarChart3,
   CalendarCheck,
   CalendarOff,
   LayoutDashboard,
@@ -16,7 +16,7 @@ const ADMIN_NAV = [
   { to: '/admin/patients', label: 'Patients', icon: Users },
   { to: '/admin/appointments', label: 'Book Appointment', icon: CalendarCheck },
   { to: '/admin/leaves', label: 'Leave Management', icon: CalendarOff },
-  // { to: '/admin/reports', label: 'Attendance & Reports', icon: BarChart3 },
+  { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
   { to: '/admin/settings', label: 'Settings', icon: Settings }
 ];
 
@@ -41,6 +41,10 @@ const ROUTE_HEADERS = {
     title: 'Leave Management',
     subtitle: 'Manage doctor leave schedules.'
   },
+  '/admin/reports': {
+    title: 'Reports',
+    subtitle: 'All doctors schedule, attendance history, and assessment answers.'
+  },
   '/admin/settings': {
     title: 'Settings',
     subtitle: 'Scheduling rules and account details.'
@@ -49,7 +53,14 @@ const ROUTE_HEADERS = {
 
 export default function AdminLayout() {
   const { pathname } = useLocation();
-  const header = ROUTE_HEADERS[pathname] || ROUTE_HEADERS['/admin'];
+  const header =
+    ROUTE_HEADERS[pathname] ||
+    (pathname.startsWith('/admin/reports/')
+      ? {
+          title: 'Assessment Answers',
+          subtitle: 'Submitted therapy ratings, notes, and recording.'
+        }
+      : ROUTE_HEADERS['/admin']);
 
   return (
     <SidebarLayout

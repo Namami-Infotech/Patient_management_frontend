@@ -1,11 +1,12 @@
 import { useLocation } from 'react-router-dom';
-import { CalendarClock, CalendarOff, LayoutDashboard, Users } from 'lucide-react';
+import { CalendarClock, CalendarOff, ClipboardList, LayoutDashboard, Users } from 'lucide-react';
 import SidebarLayout from '../components/SidebarLayout';
 
 const DOCTOR_NAV = [
   { to: '/doctor', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/doctor/patients', label: 'My Patients', icon: Users },
   { to: '/doctor/schedule', label: 'My Schedule', icon: CalendarClock },
+  { to: '/doctor/opd', label: 'OPD', icon: ClipboardList },
   { to: '/doctor/leave', label: 'Apply Leave', icon: CalendarOff }
 ];
 
@@ -22,6 +23,10 @@ const ROUTE_HEADERS = {
     title: 'My Schedule',
     subtitle: 'Scheduled sessions and attendance history.'
   },
+  '/doctor/opd': {
+    title: 'OPD',
+    subtitle: "Today's pending scheduled sessions."
+  },
   '/doctor/leave': {
     title: 'Apply Leave',
     subtitle: 'Manage your leave dates and schedule availability.'
@@ -30,7 +35,19 @@ const ROUTE_HEADERS = {
 
 export default function DoctorLayout() {
   const { pathname } = useLocation();
-  const header = ROUTE_HEADERS[pathname] || ROUTE_HEADERS['/doctor'];
+  const header =
+    ROUTE_HEADERS[pathname] ||
+    (pathname.startsWith('/doctor/opd/')
+      ? {
+          title: 'Therapy Assessment',
+          subtitle: 'Session details and therapy rating questions.'
+        }
+      : pathname.startsWith('/doctor/schedule/')
+        ? {
+            title: 'Assessment Answers',
+            subtitle: 'Submitted therapy ratings, notes, and recording.'
+          }
+        : ROUTE_HEADERS['/doctor']);
 
   return (
     <SidebarLayout

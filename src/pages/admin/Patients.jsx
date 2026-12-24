@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Clock,
   Eye,
+  EyeOff,
   FileText,
   Lock,
   Minus,
@@ -21,6 +22,22 @@ import ModalDialog from '../../components/ModalDialog';
 import ResponsiveTable from '../../components/ResponsiveTable';
 import StatusBadge from '../../components/StatusBadge';
 import { formatBookedDateTime, formatReadableDate, formatTime12h } from '../../utils/time';
+import {
+  applyEmailValidity,
+  applyPhoneValidity,
+  attachFormValidationHandlers,
+  normalizePhone
+} from '../../utils/formValidation';
+
+const EMPTY_PATIENT_FORM = {
+  name: '',
+  phone: '',
+  email: '',
+  password: '',
+  age: '',
+  gender: 'male',
+  address: ''
+};
 
 export default function PatientsPage() {
   const [patients, setPatients] = useState([]);
@@ -41,8 +58,23 @@ export default function PatientsPage() {
   const [selectedCounts, setSelectedCounts] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
+  const [addOpen, setAddOpen] = useState(false);
+  const [addForm, setAddForm] = useState(EMPTY_PATIENT_FORM);
+  const [showAddPassword, setShowAddPassword] = useState(false);
+  const [addModalError, setAddModalError] = useState('');
+  const [addingPatient, setAddingPatient] = useState(false);
+  const addFormRef = useRef(null);
+  const addPhoneRef = useRef(null);
+  const addEmailRef = useRef(null);
+
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+
+  useEffect(() => {
+    if (addOpen) {
+      return attachFormValidationHandlers(addFormRef.current);
+    }
+  }, [addOpen]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -105,6 +137,64 @@ export default function PatientsPage() {
     setFeedback('');
     setSelectedCounts({});
     setAssignPatient(patient);
+  };
+
+  const openAddPatientModal = () => {
+    setOpenMenu(null);
+    setError('');
+    setFeedback('');
+    setAddModalError('');
+    setAddForm(EMPTY_PATIENT_FORM);
+    setShowAddPassword(false);
+    setAddOpen(true);
+  };
+
+  const handleAddPhoneChange = (value) => {
+    const cleaned = value.replace(/\D/g, '').slice(0, 10);
+    setAddForm((prev) => ({ ...prev, phone: cleaned }));
+    applyPhoneValidity(addPhoneRef.current, cleaned);
+  };
+
+  const handleAddEmailChange = (value) => {
+    setAddForm((prev) => ({ ...prev, email: value }));
+    applyEmailValidity(addEmailRef.current, value, true);
+  };
+
+  const handleAddPatientSubmit = async (e) => {
+    e.preventDefault();
+    setAddModalError('');
+    applyPhoneValidity(addPhoneRef.current, addForm.phone);
+    applyEmailValidity(addEmailRef.current, addForm.email, true);
+
+    if (!addFormRef.current?.checkValidity()) {
+      addFormRef.current?.querySelectorAll('input, select, textarea').forEach((el) => {
+        el.dispatchEvent(new Event('invalid', { bubbles: false }));
+      });
+      addFormRef.current?.querySelector(':invalid')?.focus();
+      return;
+    }
+
+    setAddingPatient(true);
+    try {
+      await api.registerPatient({
+        name: addForm.name.trim(),
+        phone: normalizePhone(addForm.phone),
+        email: addForm.email.trim(),
+        password: addForm.password,
+        age: addForm.age ? Number(addForm.age) : null,
+        gender: addForm.gender,
+        address: addForm.address.trim()
+      });
+      const addedName = addForm.name.trim();
+      setAddOpen(false);
+      setAddForm(EMPTY_PATIENT_FORM);
+      setFeedback(`Patient ${addedName} added.`);
+      await loadPatients();
+    } catch (err) {
+      setAddModalError(err.message || 'Failed to add patient.');
+    } finally {
+      setAddingPatient(false);
+    }
   };
 
   const openProfileModal = async (patient) => {
@@ -361,6 +451,11 @@ export default function PatientsPage() {
               <option value="inactive">Inactive Only</option>
             </select>
           </div>
+
+          <button type="button" className="btn btn-primary" onClick={openAddPatientModal}>
+            <Plus size={16} aria-hidden="true" />
+            <span>Add Patient</span>
+          </button>
         </div>
 
         <ResponsiveTable
@@ -659,6 +754,193 @@ export default function PatientsPage() {
             </div>
           </div>
         )}
+      </ModalDialog>
+
+      {/* Add New Patient Modal */}
+      <ModalDialog
+        open={addOpen}
+        title="Add New Patient"
+        onClose={() => !addingPatient && setAddOpen(false)}
+      >
+        <form ref={addFormRef} onSubmit={handleAddPatientSubmit} className="form-stack" noValidate>
+          {addModalError && (
+            <div className="alert alert-error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{addModalError}</span>
+            </div>
+          )}
+
+          <div className="field">
+            <label htmlFor="add-pat-name">
+              Patient Full Name <span aria-hidden="true">*</span>
+            </label>
+            <input
+              id="add-pat-name"
+              name="name"
+              type="text"
+              autoComplete="name"
+              required
+              autoFocus
+              data-error="add-pat-name-err"
+              value={addForm.name}
+              onChange={(e) => setAddForm((p) => ({ ...p, name: e.target.value }))}
+            />
+            <div id="add-pat-name-err" className="error-msg">
+              Patient name is required.
+            </div>
+          </div>
+
+          <div className="form-grid-2">
+            <div className="field">
+              <label htmlFor="add-pat-phone">
+                Phone <span aria-hidden="true">*</span>
+              </label>
+              <span id="add-pat-phone-hint" className="hint">
+                10 digits
+              </span>
+              <input
+                ref={addPhoneRef}
+                id="add-pat-phone"
+                name="phone"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel"
+                maxLength={10}
+                pattern="\d{10}"
+                required
+                aria-describedby="add-pat-phone-hint"
+                data-error="add-pat-phone-err"
+                value={addForm.phone}
+                onChange={(e) => handleAddPhoneChange(e.target.value)}
+              />
+              <div id="add-pat-phone-err" className="error-msg">
+                Please enter a valid 10-digit phone number.
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="add-pat-email">
+                Email <span aria-hidden="true">*</span>
+              </label>
+              <span id="add-pat-email-hint" className="hint">
+                Format: you@example.com
+              </span>
+              <input
+                ref={addEmailRef}
+                id="add-pat-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                aria-describedby="add-pat-email-hint"
+                data-error="add-pat-email-err"
+                value={addForm.email}
+                onChange={(e) => handleAddEmailChange(e.target.value)}
+              />
+              <div id="add-pat-email-err" className="error-msg">
+                Enter an email in the format you@example.com.
+              </div>
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="add-pat-pass">
+              Temporary Password <span aria-hidden="true">*</span>
+            </label>
+            <span id="add-pat-pass-hint" className="hint">
+              At least 6 characters.
+            </span>
+            <div className="password-wrap">
+              <input
+                id="add-pat-pass"
+                name="password"
+                type={showAddPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                minLength={6}
+                required
+                aria-describedby="add-pat-pass-hint"
+                data-error="add-pat-pass-err"
+                value={addForm.password}
+                onChange={(e) => setAddForm((p) => ({ ...p, password: e.target.value }))}
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                aria-pressed={showAddPassword}
+                aria-label={showAddPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowAddPassword((v) => !v)}
+              >
+                {showAddPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
+            </div>
+            <div id="add-pat-pass-err" className="error-msg">
+              Minimum 6 characters required.
+            </div>
+          </div>
+
+          <div className="form-grid-2">
+            <div className="field">
+              <label htmlFor="add-pat-age">Age</label>
+              <input
+                id="add-pat-age"
+                name="age"
+                type="text"
+                inputMode="numeric"
+                pattern="\d{1,3}"
+                maxLength={3}
+                data-error="add-pat-age-err"
+                value={addForm.age}
+                onChange={(e) => setAddForm((p) => ({ ...p, age: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+              />
+              <div id="add-pat-age-err" className="error-msg">
+                Enter a valid age.
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="add-pat-gender">Gender</label>
+              <select
+                id="add-pat-gender"
+                name="gender"
+                value={addForm.gender}
+                onChange={(e) => setAddForm((p) => ({ ...p, gender: e.target.value }))}
+              >
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="add-pat-address">Address</label>
+            <input
+              id="add-pat-address"
+              name="address"
+              type="text"
+              placeholder="Optional address"
+              value={addForm.address}
+              onChange={(e) => setAddForm((p) => ({ ...p, address: e.target.value }))}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={addingPatient}
+              onClick={() => setAddOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={addingPatient}>
+              {addingPatient ? 'Adding...' : 'Add Patient'}
+            </button>
+          </div>
+        </form>
       </ModalDialog>
     </>
   );
