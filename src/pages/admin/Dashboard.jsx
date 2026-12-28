@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarOff,
+  Check,
   CheckCircle2,
   Clock,
+  MessageCircle,
+  Phone,
   Search,
   Stethoscope,
   Users,
@@ -41,6 +44,21 @@ function findActivePackage(packages = []) {
   );
 }
 
+function normalizeTelHref(phone) {
+  const cleaned = String(phone || '').replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : '';
+}
+
+function buildWhatsAppUrl(phone, session) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const waDigits = digits.length === 10 ? `91${digits}` : digits.replace(/^0+/, '');
+  const text = session
+    ? `Hello ${session.patient_name}, reminder for your ${session.therapy_name} session with ${session.doctor_name} on ${formatReadableDate(session.session_date)} at ${formatTime12h(session.start_time)}.`
+    : '';
+  return `https://wa.me/${waDigits}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
 export default function AdminDashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -58,10 +76,22 @@ export default function AdminDashboard() {
   const [plannerData, setPlannerData] = useState(null);
   const [loadingPlanner, setLoadingPlanner] = useState(false);
 
-  // Quick booking modal state
+  // Quick booking modal state (when patient is already selected in toolbar)
   const [bookSlotModal, setBookSlotModal] = useState(null);
   const [bookingNotes, setBookingNotes] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
+
+  // Doctor-slot quick booking modal state (from overview "Available" button)
+  const [doctorSlotModal, setDoctorSlotModal] = useState(null);
+  const [doctorModalPatients, setDoctorModalPatients] = useState([]);
+  const [loadingDoctorPatients, setLoadingDoctorPatients] = useState(false);
+  const [doctorPatientSearch, setDoctorPatientSearch] = useState('');
+  const [selectedModalPatientId, setSelectedModalPatientId] = useState('');
+  const [selectedModalSessionTypeId, setSelectedModalSessionTypeId] = useState('');
+  const [doctorModalNotes, setDoctorModalNotes] = useState('');
+  const [doctorModalError, setDoctorModalError] = useState('');
+  const [doctorModalSubmitting, setDoctorModalSubmitting] = useState(false);
+  const doctorModalReqRef = useRef(0);
 
   const loadDashboard = useCallback(async (targetDate) => {
     const res = await api.getAdminDashboard(targetDate);
@@ -192,10 +222,10 @@ export default function AdminDashboard() {
   const baseDoctors = isBookingMode ? plannerData?.doctors || [] : allDoctors;
   const visibleDoctors = q
     ? baseDoctors.filter(
-        (d) =>
-          doctorMatchesQuery(d) ||
-          (!isBookingMode && visibleSessions.some((s) => Number(s.doctor_id) === Number(d.doctor_id)))
-      )
+      (d) =>
+        doctorMatchesQuery(d) ||
+        (!isBookingMode && visibleSessions.some((s) => Number(s.doctor_id) === Number(d.doctor_id)))
+    )
     : baseDoctors;
 
   const handleConfirmBooking = async (e) => {
@@ -234,6 +264,135 @@ export default function AdminDashboard() {
       setError(err.message);
     } finally {
       setBookingSubmitting(false);
+    }
+  };
+
+  const openDoctorSlotModal = async (doc, slot) => {
+    const reqId = ++doctorModalReqRef.current;
+    setError('');
+    setFeedback('');
+    setDoctorSlotModal({ doctor: doc, start_time: slot.start_time, end_time: slot.end_time });
+    setDoctorModalPatients([]);
+    setLoadingDoctorPatients(true);
+    setDoctorPatientSearch('');
+    setSelectedModalPatientId('');
+    setSelectedModalSessionTypeId('');
+    setDoctorModalNotes('');
+    setDoctorModalError('');
+
+    try {
+      const res = await api.listPatients({ status: 'active' });
+      if (doctorModalReqRef.current !== reqId) return;
+
+      const docSpecs = String(doc.specialization || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+
+      const eligible = (res.patients || [])
+        .map((p) => {
+          const remainingItems = (p.session_summary?.items || []).filter(
+            (item) => Number(item.remaining_sessions || 0) > 0
+          );
+          const matchingItems =
+            docSpecs.length > 0
+              ? remainingItems.filter((item) =>
+                  docSpecs.includes(String(item.session_type_name || '').trim().toLowerCase())
+                )
+              : remainingItems;
+
+          if (matchingItems.length === 0) return null;
+
+          const conflictSession = allSessions.find(
+            (s) =>
+              Number(s.patient_id) === Number(p.patient_id) &&
+              ['scheduled', 'completed'].includes(s.status) &&
+              timesOverlap(slot.start_time, slot.end_time, s.start_time, s.end_time)
+          );
+
+          return {
+            ...p,
+            matchingItems,
+            conflictSession: conflictSession || null
+          };
+        })
+        .filter(Boolean);
+
+      setDoctorModalPatients(eligible);
+    } catch (err) {
+      if (doctorModalReqRef.current === reqId) {
+        setDoctorModalError(err.message);
+      }
+    } finally {
+      if (doctorModalReqRef.current === reqId) {
+        setLoadingDoctorPatients(false);
+      }
+    }
+  };
+
+  const selectedModalPatient =
+    doctorModalPatients.find((p) => String(p.patient_id) === String(selectedModalPatientId)) || null;
+  const selectedModalItem =
+    selectedModalPatient?.matchingItems?.find(
+      (i) => Number(i.session_type_id) === Number(selectedModalSessionTypeId)
+    ) ||
+    selectedModalPatient?.matchingItems?.[0] ||
+    null;
+
+  const modalSearchQ = doctorPatientSearch.trim().toLowerCase();
+  const filteredModalPatients = modalSearchQ
+    ? doctorModalPatients.filter(
+        (p) =>
+          String(p.name || '').toLowerCase().includes(modalSearchQ) ||
+          String(p.patient_code || '').toLowerCase().includes(modalSearchQ) ||
+          String(p.phone || '').toLowerCase().includes(modalSearchQ) ||
+          p.matchingItems.some((i) => String(i.session_type_name || '').toLowerCase().includes(modalSearchQ))
+      )
+    : doctorModalPatients;
+
+  const handleConfirmDoctorSlotBooking = async (e) => {
+    e.preventDefault();
+    if (!doctorSlotModal || !selectedModalPatient || !selectedModalItem) return;
+
+    setDoctorModalSubmitting(true);
+    setDoctorModalError('');
+    setError('');
+    setFeedback('');
+
+    try {
+      const pkgRes = await api.listAppointmentPackages(selectedModalPatient.patient_id);
+      const activePkg = findActivePackage(pkgRes.packages || []);
+      const pkgItem = activePkg?.items?.find(
+        (i) =>
+          Number(i.session_type_id) === Number(selectedModalItem.session_type_id) &&
+          Number(i.remaining_sessions || 0) > 0
+      );
+
+      if (!pkgItem) {
+        setDoctorModalError(
+          `No remaining ${selectedModalItem.session_type_name} sessions found for ${selectedModalPatient.name}.`
+        );
+        return;
+      }
+
+      await api.bookAppointmentSlot({
+        package_item_id: pkgItem.id,
+        session_type_id: pkgItem.session_type_id,
+        doctor_id: Number(doctorSlotModal.doctor.doctor_id),
+        patient_id: Number(selectedModalPatient.patient_id),
+        appointment_date: date,
+        start_time: doctorSlotModal.start_time,
+        notes: doctorModalNotes.trim() || null
+      });
+
+      const bookedInfo = `${pkgItem.session_type_name} booked for ${selectedModalPatient.name} with ${doctorSlotModal.doctor.name} (${formatTime12h(doctorSlotModal.start_time)})`;
+      setDoctorSlotModal(null);
+      setFeedback(bookedInfo);
+      await loadDashboard(date);
+    } catch (err) {
+      setDoctorModalError(err.message);
+    } finally {
+      setDoctorModalSubmitting(false);
     }
   };
 
@@ -385,12 +544,10 @@ export default function AdminDashboard() {
               className="planner-legend"
               style={{ marginBlockStart: 0, paddingBlockStart: 0, borderBlockStart: 0, gap: '0.7rem', fontSize: '0.78rem' }}
             >
-              {isBookingMode && (
-                <span className="planner-legend-item">
-                  <span className="legend-dot available" aria-hidden="true" />
-                  <span>Available</span>
-                </span>
-              )}
+              <span className="planner-legend-item">
+                <span className="legend-dot available" aria-hidden="true" />
+                <span>Available</span>
+              </span>
               <span className="planner-legend-item">
                 <span className="legend-dot booked" aria-hidden="true" />
                 <span>Booked</span>
@@ -615,11 +772,6 @@ export default function AdminDashboard() {
                                     ({bookedSession.therapy_name}){statusTag}
                                   </span>
                                 </span>
-                                {(bookedSession.booked_at || bookedSession.created_at) && (
-                                  <span style={{ fontSize: '0.66rem', opacity: 0.82, whiteSpace: 'nowrap' }}>
-                                    {formatBookedDateTime(bookedSession.booked_at || bookedSession.created_at)}
-                                  </span>
-                                )}
                               </button>
                             </td>
                           );
@@ -728,11 +880,6 @@ export default function AdminDashboard() {
                                   ({bookedSession.therapy_name}){overviewTag}
                                 </span>
                               </span>
-                              {(bookedSession.booked_at || bookedSession.created_at) && (
-                                <span style={{ fontSize: '0.66rem', opacity: 0.82, whiteSpace: 'nowrap' }}>
-                                  {formatBookedDateTime(bookedSession.booked_at || bookedSession.created_at)}
-                                </span>
-                              )}
                             </button>
                           </td>
                         );
@@ -746,9 +893,30 @@ export default function AdminDashboard() {
                         );
                       }
 
+                      if (isPastSlot(date, slot.start_time)) {
+                        return (
+                          <td key={doc.doctor_id}>
+                            <span
+                              className="planner-cell-btn empty"
+                              title="This time slot has already passed"
+                            >
+                              Passed
+                            </span>
+                          </td>
+                        );
+                      }
+
                       return (
                         <td key={doc.doctor_id}>
-                          <span className="planner-cell-btn empty">—</span>
+                          <button
+                            type="button"
+                            className="planner-cell-btn available"
+                            title={`Book appointment with ${doc.name} (${formatTime12h(slot.start_time)})`}
+                            onClick={() => openDoctorSlotModal(doc, slot)}
+                          >
+                            <CheckCircle2 size={14} aria-hidden="true" style={{ marginInlineEnd: '0.3rem' }} />
+                            <span>Available</span>
+                          </button>
                         </td>
                       );
                     })}
@@ -759,6 +927,246 @@ export default function AdminDashboard() {
           </div>
         )}
       </section>
+
+      {/* Popup Modal: Select Patient for Doctor Slot (Overview Available Click) */}
+      <ModalDialog
+        open={Boolean(doctorSlotModal)}
+        wide
+        title={doctorSlotModal ? `Book with ${doctorSlotModal.doctor.name}` : 'Book Appointment'}
+        onClose={() => !doctorModalSubmitting && setDoctorSlotModal(null)}
+      >
+        {doctorSlotModal && (
+          <form onSubmit={handleConfirmDoctorSlotBooking} className="form-stack">
+            <div className="alert alert-info" style={{ margin: 0 }}>
+              <div style={{ fontSize: '0.86rem' }}>
+                <div>
+                  <strong>{doctorSlotModal.doctor.name}</strong> ({doctorSlotModal.doctor.specialization || 'General'})
+                </div>
+                <div style={{ marginBlockStart: '0.2rem' }}>
+                  {formatReadableDate(date)} · {formatTime12h(doctorSlotModal.start_time)} –{' '}
+                  {formatTime12h(doctorSlotModal.end_time)}
+                </div>
+              </div>
+            </div>
+
+            {doctorModalError && (
+              <div className="alert alert-error" role="alert" style={{ margin: 0, padding: '0.5rem 0.75rem' }}>
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{doctorModalError}</span>
+              </div>
+            )}
+
+            {loadingDoctorPatients ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', paddingBlock: '0.5rem' }}>
+                Loading matching patients...
+              </p>
+            ) : doctorModalPatients.length === 0 ? (
+              <div className="alert alert-info" style={{ margin: 0 }}>
+                <Users size={16} aria-hidden="true" />
+                <span>
+                  No patients have pending{' '}
+                  {doctorSlotModal.doctor.specialization
+                    ? `${doctorSlotModal.doctor.specialization} `
+                    : ''}
+                  sessions to book.
+                </span>
+              </div>
+            ) : (
+              <>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={15}
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      insetInlineStart: '0.7rem',
+                      insetBlockStart: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)'
+                    }}
+                  />
+                  <input
+                    type="search"
+                    aria-label="Search matching patients"
+                    placeholder="Search patient by name, code, or session..."
+                    value={doctorPatientSearch}
+                    onChange={(e) => setDoctorPatientSearch(e.target.value)}
+                    style={{
+                      inlineSize: '100%',
+                      minBlockSize: '36px',
+                      paddingInlineStart: '2.1rem',
+                      paddingInlineEnd: '0.75rem',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-color)',
+                      fontSize: '0.84rem'
+                    }}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.45rem',
+                    maxBlockSize: '230px',
+                    overflowY: 'auto',
+                    paddingInlineEnd: '0.15rem'
+                  }}
+                >
+                  {filteredModalPatients.length === 0 ? (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
+                      No matching patients found.
+                    </p>
+                  ) : (
+                    filteredModalPatients.map((p) => {
+                      const isSelected = String(p.patient_id) === String(selectedModalPatientId);
+                      const isConflicted = Boolean(p.conflictSession);
+                      return (
+                        <button
+                          key={p.patient_id}
+                          type="button"
+                          disabled={isConflicted}
+                          className={`progress-session-row${isSelected ? ' active' : ''}`}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.6rem',
+                            opacity: isConflicted ? 0.55 : 1,
+                            cursor: isConflicted ? 'not-allowed' : 'pointer'
+                          }}
+                          onClick={() => {
+                            setDoctorModalError('');
+                            setSelectedModalPatientId(String(p.patient_id));
+                            setSelectedModalSessionTypeId(String(p.matchingItems[0]?.session_type_id || ''));
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                            <span
+                              className="avatar-circle"
+                              style={{ inlineSize: '30px', blockSize: '30px', fontSize: '0.72rem', flexShrink: 0 }}
+                              aria-hidden="true"
+                            >
+                              {getInitials(p.name)}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                                {p.name}{' '}
+                                <span style={{ fontWeight: 500, color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                                  ({p.patient_code})
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                {p.matchingItems
+                                  .map((i) => `${i.session_type_name}: ${i.remaining_sessions}/${i.total_sessions} left`)
+                                  .join(' · ')}
+                              </div>
+                            </div>
+                          </div>
+
+                          {isConflicted ? (
+                            <span
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 600,
+                                color: '#dc2626',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              Busy ({p.conflictSession.doctor_name})
+                            </span>
+                          ) : isSelected ? (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                color: 'var(--accent)',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Check size={14} aria-hidden="true" />
+                              <span>Selected</span>
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {selectedModalPatient && selectedModalPatient.matchingItems.length > 1 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Select Session Type
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      {selectedModalPatient.matchingItems.map((item) => {
+                        const isTypeActive =
+                          Number(item.session_type_id) === Number(selectedModalItem?.session_type_id);
+                        return (
+                          <button
+                            key={item.session_type_id}
+                            type="button"
+                            className={`session-filter-pill${isTypeActive ? ' active' : ''}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: '0.4rem',
+                              padding: '0.3rem 0.65rem'
+                            }}
+                            onClick={() => setSelectedModalSessionTypeId(String(item.session_type_id))}
+                          >
+                            <span style={{ fontWeight: 700, fontSize: '0.8rem' }}>{item.session_type_name}</span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              {item.remaining_sessions}/{item.total_sessions} left
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedModalPatient && (
+                  <div className="field">
+                    <label htmlFor="doc-slot-appt-notes">Notes</label>
+                    <input
+                      id="doc-slot-appt-notes"
+                      type="text"
+                      placeholder="Optional note"
+                      value={doctorModalNotes}
+                      onChange={(e) => setDoctorModalNotes(e.target.value)}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={doctorModalSubmitting}
+                onClick={() => setDoctorSlotModal(null)}
+              >
+                Cancel
+              </button>
+              {doctorModalPatients.length > 0 && (
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={doctorModalSubmitting || !selectedModalPatient || !selectedModalItem}
+                >
+                  {doctorModalSubmitting ? 'Booking...' : 'Confirm Booking'}
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </ModalDialog>
 
       {/* Popup Modal: Quick Book Slot from Dashboard */}
       <ModalDialog
@@ -872,7 +1280,37 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {normalizeTelHref(selectedSession.patient_phone) && (
+                  <>
+                    <a
+                      href={normalizeTelHref(selectedSession.patient_phone)}
+                      className="btn btn-secondary btn-sm"
+                      title={`Call ${selectedSession.patient_phone}`}
+                    >
+                      <Phone size={14} aria-hidden="true" />
+                      <span>Call</span>
+                    </a>
+                    <a
+                      href={buildWhatsAppUrl(selectedSession.patient_phone, selectedSession)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm"
+                      style={{
+                        background: '#e9f7ef',
+                        borderColor: '#bbf7d0',
+                        color: '#15803d'
+                      }}
+                      title={`Message ${selectedSession.patient_name} on WhatsApp`}
+                    >
+                      <MessageCircle size={14} aria-hidden="true" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </>
+                )}
+              </div>
+
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedSession(null)}>
                 Close
               </button>

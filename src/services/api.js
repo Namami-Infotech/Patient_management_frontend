@@ -1,5 +1,6 @@
 const LOCAL_API_BASE = '/api';
-const LIVE_API_BASE = 'https://namami-infotech.com/vqura/api';
+// const LIVE_API_BASE = 'https://namami-infotech.com/vqura/api';
+const LIVE_API_BASE = 'http://localhost:5013/api';
 
 const PRIVATE_HOST_REGEX =
   /^(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/;
@@ -7,8 +8,8 @@ const PRIVATE_HOST_REGEX =
 const isLocalRuntime =
   typeof window !== 'undefined' && PRIVATE_HOST_REGEX.test(window.location.hostname);
 
-const API_BASE = import.meta.env.VITE_API_URL || (isLocalRuntime ? LOCAL_API_BASE : LIVE_API_BASE);
-
+//const API_BASE = import.meta.env.VITE_API_URL || (isLocalRuntime ? LOCAL_API_BASE : LIVE_API_BASE);
+const API_BASE = import.meta.env.VITE_API_URL || (isLocalRuntime ? LOCAL_API_BASE : LOCAL_API_BASE);
 let refreshPromise = null;
 
 function clearStoredSession() {
@@ -179,6 +180,12 @@ export const api = {
   getDoctorOverview: () => request('/portal/doctor/overview'),
   markDoctorAttendance: (id, status) =>
     request(`/portal/doctor/sessions/${id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  getTherapyQuestions: (therapy) =>
+    request(`/questions?therapy=${encodeURIComponent(therapy)}`),
+  submitTherapyRatings: (payload) =>
+    request('/questions/submit', { method: 'POST', body: JSON.stringify(payload) }),
+  getSessionAnswers: (appointmentId) =>
+    request(`/questions/answers/${encodeURIComponent(appointmentId)}`),
   getPatientOverview: (params = {}) => {
     const q = new URLSearchParams();
     if (params.search && String(params.search).trim()) q.set('search', String(params.search).trim());

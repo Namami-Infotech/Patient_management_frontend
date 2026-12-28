@@ -1210,6 +1210,18 @@ dialog.modal-dialog::backdrop {
   min-inline-size: 0;
 }
 
+.schedule-search-row {
+  display: contents;
+}
+
+.schedule-filter-toggle {
+  display: none;
+}
+
+.schedule-extra-filters {
+  display: contents;
+}
+
 .dash-patient-picker {
   display: flex;
   align-items: center;
@@ -2538,6 +2550,40 @@ button.planner-cell-btn.selected:hover {
 
   .toolbar-filters {
     flex: 1 1 100%;
+    inline-size: 100%;
+  }
+
+  .schedule-search-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    inline-size: 100%;
+  }
+
+  .schedule-search-row > search {
+    flex: 1;
+    max-inline-size: none !important;
+  }
+
+  .schedule-filter-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .schedule-extra-filters {
+    display: none;
+    flex-direction: column;
+    gap: 0.5rem;
+    inline-size: 100%;
+  }
+
+  .schedule-extra-filters.open {
+    display: flex;
+  }
+
+  .schedule-extra-filters > input,
+  .schedule-extra-filters > select,
+  .schedule-extra-filters > .btn {
     inline-size: 100%;
   }
 
