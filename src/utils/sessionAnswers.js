@@ -1,3 +1,5 @@
+import { API_BASE } from '../services/api';
+
 /**
  * Shared helpers for detecting, extracting, and probing therapy assessment answers and recordings.
  */
@@ -13,8 +15,21 @@ export function getRowRecording(r, answersAvailability) {
 export function normalizeAudioUrl(rawUrl) {
   const value = String(rawUrl || '').trim();
   if (!value) return '';
-  if (/^(https?:|blob:|data:|\/)/i.test(value)) return value;
-  return `/${value}`;
+  if (/^(https?:|blob:|data:)/i.test(value)) return value;
+
+  const path = value.startsWith('/') ? value : `/${value}`;
+  if (/^https?:/i.test(API_BASE)) {
+    const cleanApiBase = API_BASE.replace(/\/+$/, '');
+    if (path.startsWith('/api/')) {
+      return `${cleanApiBase}${path.slice(4)}`;
+    }
+    if (path.startsWith('/api') && (path.length === 4 || path[4] === '?')) {
+      return `${cleanApiBase}${path.slice(4)}`;
+    }
+    const baseWithoutApi = cleanApiBase.replace(/\/api$/i, '');
+    return `${baseWithoutApi}${path}`;
+  }
+  return path;
 }
 
 export function extractRecordingInfo(source) {
